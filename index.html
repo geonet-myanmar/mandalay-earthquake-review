@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Myanmar Earthquake Dashboard</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: #0f172a; color: #e2e8f0; }
+
+.header {
+    background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+    border-bottom: 1px solid #334155;
+    padding: 16px 24px;
+    display: flex; align-items: center; justify-content: space-between;
+}
+.header h1 { font-size: 22px; font-weight: 700; color: #f8fafc; }
+.header h1 span { color: #f97316; }
+.header .subtitle { font-size: 13px; color: #94a3b8; margin-top: 2px; }
+
+.stats-bar {
+    display: flex; gap: 16px; padding: 12px 24px;
+    background: #1e293b; border-bottom: 1px solid #334155;
+    flex-wrap: wrap;
+}
+.stat-card {
+    background: #0f172a; border: 1px solid #334155; border-radius: 8px;
+    padding: 12px 20px; min-width: 140px; flex: 1;
+}
+.stat-card .label { font-size: 11px; text-transform: uppercase; color: #64748b; letter-spacing: 0.5px; }
+.stat-card .value { font-size: 26px; font-weight: 700; color: #f8fafc; margin-top: 2px; }
+.stat-card .value.orange { color: #f97316; }
+.stat-card .value.red { color: #ef4444; }
+.stat-card .value.blue { color: #3b82f6; }
+.stat-card .value.green { color: #22c55e; }
+
+.filters {
+    display: flex; gap: 12px; padding: 12px 24px;
+    background: #1e293b; border-bottom: 1px solid #334155;
+    flex-wrap: wrap; align-items: center;
+}
+.filter-group { display: flex; align-items: center; gap: 6px; }
+.filter-group label { font-size: 12px; color: #94a3b8; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
+.filter-group select, .filter-group input {
+    background: #0f172a; border: 1px solid #475569; border-radius: 6px;
+    color: #e2e8f0; padding: 6px 10px; font-size: 13px; cursor: pointer;
+}
+.filter-group select:focus, .filter-group input:focus { outline: none; border-color: #f97316; }
+.btn {
+    background: #f97316; color: #fff; border: none; border-radius: 6px;
+    padding: 6px 16px; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.btn:hover { background: #ea580c; }
+.btn-secondary {
+    background: transparent; border: 1px solid #475569; color: #94a3b8;
+}
+.btn-secondary:hover { border-color: #f97316; color: #f97316; }
+.active-filters { font-size: 12px; color: #64748b; margin-left: auto; }
+
+.main {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 480px 320px 320px;
+    gap: 16px;
+    padding: 16px 24px 24px;
+}
+
+.panel {
+    background: #1e293b; border: 1px solid #334155; border-radius: 10px;
+    overflow: hidden; display: flex; flex-direction: column;
+}
+.panel-header {
+    padding: 12px 16px; border-bottom: 1px solid #334155;
+    display: flex; align-items: center; justify-content: space-between;
+}
+.panel-header h2 { font-size: 14px; font-weight: 600; color: #f8fafc; }
+.panel-header .badge {
+    font-size: 11px; background: #f97316; color: #fff; border-radius: 10px;
+    padding: 2px 8px; font-weight: 600;
+}
+.panel-body { flex: 1; position: relative; padding: 12px; overflow: hidden; }
+.panel-body.no-pad { padding: 0; }
+
+#map { width: 100%; height: 100%; }
+.map-panel { grid-column: 1 / 3; }
+
+.chart-container { position: relative; width: 100%; height: 100%; }
+canvas { max-width: 100%; max-height: 100%; }
+
+.legend {
+    position: absolute; bottom: 10px; left: 10px; background: rgba(15,23,42,0.92);
+    border: 1px solid #334155; border-radius: 8px; padding: 10px 14px; z-index: 1000;
+    font-size: 11px;
+}
+.legend-title { font-weight: 700; margin-bottom: 6px; color: #f8fafc; }
+.legend-item { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
+.legend-circle { border-radius: 50%; display: inline-block; }
+
+.event-list-panel { grid-column: 1 / 3; max-height: 320px; }
+.event-table-wrap { overflow-y: auto; max-height: 260px; }
+table { width: 100%; border-collapse: collapse; font-size: 12px; }
+th { position: sticky; top: 0; background: #1e293b; color: #94a3b8; text-align: left;
+     padding: 8px 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.3px;
+     border-bottom: 1px solid #334155; font-size: 11px; }
+td { padding: 6px 10px; border-bottom: 1px solid rgba(51,65,85,0.5); color: #cbd5e1; }
+tr:hover td { background: rgba(249,115,22,0.08); }
+.mag-badge {
+    display: inline-block; padding: 2px 8px; border-radius: 10px;
+    font-weight: 700; font-size: 12px; min-width: 36px; text-align: center;
+}
+
+/* Leaflet popup */
+.eq-popup { font-family: 'Segoe UI', sans-serif; font-size: 13px; line-height: 1.5; }
+.eq-popup strong { color: #f97316; }
+
+@media (max-width: 900px) {
+    .main { grid-template-columns: 1fr; grid-template-rows: auto; }
+    .map-panel { grid-column: 1; }
+    .event-list-panel { grid-column: 1; }
+}
+</style>
+</head>
+<body>
+
+<div class="header">
+    <div>
+        <h1>Myanmar <span>Earthquake</span> Dashboard</h1>
+        <div class="subtitle">USGS Catalog &middot; March 28, 2025 &ndash; March 13, 2026</div>
+    </div>
+    <div style="text-align:right;">
+        <div style="font-size:11px;color:#64748b;">Data source: USGS Earthquake Hazards Program</div>
+        <div style="font-size:11px;color:#475569;">Last updated: <span id="lastUpdate"></span></div>
+    </div>
+</div>
+
+<div class="stats-bar">
+    <div class="stat-card"><div class="label">Total Events</div><div class="value orange" id="statTotal">-</div></div>
+    <div class="stat-card"><div class="label">Max Magnitude</div><div class="value red" id="statMaxMag">-</div></div>
+    <div class="stat-card"><div class="label">Avg Magnitude</div><div class="value blue" id="statAvgMag">-</div></div>
+    <div class="stat-card"><div class="label">2025 Events</div><div class="value green" id="stat2025">-</div></div>
+    <div class="stat-card"><div class="label">2026 Events</div><div class="value green" id="stat2026">-</div></div>
+    <div class="stat-card"><div class="label">Daily Clusters</div><div class="value blue" id="statClusters">-</div></div>
+</div>
+
+<div class="filters">
+    <div class="filter-group">
+        <label>Year</label>
+        <select id="filterYear">
+            <option value="all">All Years</option>
+            <option value="2025">2025</option>
+            <option value="2026">2026</option>
+        </select>
+    </div>
+    <div class="filter-group">
+        <label>Min Mag</label>
+        <input type="number" id="filterMinMag" value="0" min="0" max="10" step="0.1" style="width:70px;">
+    </div>
+    <div class="filter-group">
+        <label>Max Mag</label>
+        <input type="number" id="filterMaxMag" value="10" min="0" max="10" step="0.1" style="width:70px;">
+    </div>
+    <div class="filter-group">
+        <label>From</label>
+        <input type="date" id="filterFrom" value="2025-03-28">
+    </div>
+    <div class="filter-group">
+        <label>To</label>
+        <input type="date" id="filterTo" value="2026-03-13">
+    </div>
+    <button class="btn" onclick="applyFilters()">Apply</button>
+    <button class="btn btn-secondary" onclick="resetFilters()">Reset</button>
+    <div class="active-filters" id="activeFilters">Showing all events</div>
+</div>
+
+<div class="main">
+    <!-- Map -->
+    <div class="panel map-panel">
+        <div class="panel-header">
+            <h2>Earthquake Map</h2>
+            <div>
+                <label style="font-size:12px;color:#94a3b8;cursor:pointer;">
+                    <input type="checkbox" id="toggleClusters" checked style="margin-right:4px;"> Show Clusters
+                </label>
+                <label style="font-size:12px;color:#94a3b8;cursor:pointer;margin-left:12px;">
+                    <input type="checkbox" id="toggleHeat" style="margin-right:4px;"> Cluster Markers
+                </label>
+            </div>
+        </div>
+        <div class="panel-body no-pad" style="position:relative;">
+            <div id="map"></div>
+            <div class="legend">
+                <div class="legend-title">Magnitude</div>
+                <div class="legend-item"><span class="legend-circle" style="width:10px;height:10px;background:#22c55e;"></span> &lt; 4.0</div>
+                <div class="legend-item"><span class="legend-circle" style="width:13px;height:13px;background:#eab308;"></span> 4.0 &ndash; 5.0</div>
+                <div class="legend-item"><span class="legend-circle" style="width:16px;height:16px;background:#f97316;"></span> 5.0 &ndash; 6.0</div>
+                <div class="legend-item"><span class="legend-circle" style="width:20px;height:20px;background:#ef4444;"></span> 6.0 &ndash; 7.0</div>
+                <div class="legend-item"><span class="legend-circle" style="width:24px;height:24px;background:#dc2626;"></span> &ge; 7.0</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Timeline chart -->
+    <div class="panel">
+        <div class="panel-header"><h2>Earthquakes Over Time</h2><span class="badge" id="timelineBadge">daily</span></div>
+        <div class="panel-body"><div class="chart-container"><canvas id="timelineChart"></canvas></div></div>
+    </div>
+
+    <!-- Monthly chart -->
+    <div class="panel">
+        <div class="panel-header"><h2>Monthly Distribution</h2></div>
+        <div class="panel-body"><div class="chart-container"><canvas id="monthlyChart"></canvas></div></div>
+    </div>
+
+    <!-- Magnitude distribution -->
+    <div class="panel">
+        <div class="panel-header"><h2>Magnitude Distribution</h2></div>
+        <div class="panel-body"><div class="chart-container"><canvas id="magChart"></canvas></div></div>
+    </div>
+
+    <!-- Depth distribution -->
+    <div class="panel">
+        <div class="panel-header"><h2>Depth Distribution (km)</h2></div>
+        <div class="panel-body"><div class="chart-container"><canvas id="depthChart"></canvas></div></div>
+    </div>
+
+    <!-- Event table -->
+    <div class="panel event-list-panel">
+        <div class="panel-header"><h2>Event List</h2><span class="badge" id="tableBadge">0</span></div>
+        <div class="panel-body" style="padding:0;">
+            <div class="event-table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Time (UTC)</th>
+                            <th>Mag</th>
+                            <th>Depth (km)</th>
+                            <th>Location</th>
+                            <th>Lat</th>
+                            <th>Lon</th>
+                        </tr>
+                    </thead>
+                    <tbody id="eventTableBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// ===== DATA =====
+let RAW_DATA = null;
+let filteredEvents = [];
+let map, markerLayer, clusterLayer;
+let timelineChart, monthlyChart, magChart, depthChart;
+
+// Load data
+fetch('dashboard_data.json')
+    .then(r => r.json())
+    .then(data => {
+        RAW_DATA = data;
+        filteredEvents = [...data.events];
+        document.getElementById('lastUpdate', '').textContent = new Date().toLocaleDateString();
+        init();
+    })
+    .catch(err => {
+        // Fallback: try embedded
+        console.error('Failed to load dashboard_data.json, using embedded data if available.', err);
+    });
+
+function init() {
+    initMap();
+    applyFilters();
+}
+
+// ===== FILTERS =====
+function getFilteredEvents() {
+    const year = document.getElementById('filterYear').value;
+    const minMag = parseFloat(document.getElementById('filterMinMag').value) || 0;
+    const maxMag = parseFloat(document.getElementById('filterMaxMag').value) || 10;
+    const from = document.getElementById('filterFrom').value;
+    const to = document.getElementById('filterTo').value;
+
+    return RAW_DATA.events.filter(e => {
+        if (year !== 'all' && e.year !== parseInt(year)) return false;
+        if (e.mag < minMag || e.mag > maxMag) return false;
+        if (from && e.date < from) return false;
+        if (to && e.date > to) return false;
+        return true;
+    });
+}
+
+function getFilteredClusters() {
+    const year = document.getElementById('filterYear').value;
+    const from = document.getElementById('filterFrom').value;
+    const to = document.getElementById('filterTo').value;
+
+    return RAW_DATA.clusters.filter(c => {
+        if (year !== 'all') {
+            const cy = parseInt(c.date.substring(0, 4));
+            if (cy !== parseInt(year)) return false;
+        }
+        if (from && c.date < from) return false;
+        if (to && c.date > to) return false;
+        return true;
+    });
+}
+
+function applyFilters() {
+    filteredEvents = getFilteredEvents();
+    const fc = getFilteredClusters();
+    updateStats(filteredEvents, fc);
+    updateMap(filteredEvents, fc);
+    updateTimeline(filteredEvents);
+    updateMonthly(filteredEvents);
+    updateMagChart(filteredEvents);
+    updateDepthChart(filteredEvents);
+    updateTable(filteredEvents);
+
+    const n = filteredEvents.length;
+    const total = RAW_DATA.events.length;
+    document.getElementById('activeFilters').textContent =
+        n === total ? 'Showing all events' : `Showing ${n} of ${total} events`;
+}
+
+function resetFilters() {
+    document.getElementById('filterYear').value = 'all';
+    document.getElementById('filterMinMag').value = '0';
+    document.getElementById('filterMaxMag').value = '10';
+    document.getElementById('filterFrom').value = '2025-03-28';
+    document.getElementById('filterTo').value = '2026-03-13';
+    applyFilters();
+}
+
+// ===== STATS =====
+function updateStats(events, clusters) {
+    const mags = events.map(e => e.mag).filter(m => m);
+    document.getElementById('statTotal').textContent = events.length;
+    document.getElementById('statMaxMag').textContent = mags.length ? Math.max(...mags).toFixed(1) : '-';
+    document.getElementById('statAvgMag').textContent = mags.length ? (mags.reduce((a,b)=>a+b,0)/mags.length).toFixed(2) : '-';
+    document.getElementById('stat2025').textContent = events.filter(e => e.year === 2025).length;
+    document.getElementById('stat2026').textContent = events.filter(e => e.year === 2026).length;
+    document.getElementById('statClusters').textContent = clusters.length;
+}
+
+// ===== MAP =====
+function initMap() {
+    map = L.map('map', { zoomControl: true }).setView([19.5, 96.5], 6);
+
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/">OSM</a> &copy; <a href="https://carto.com/">CARTO</a>',
+        maxZoom: 18,
+    }).addTo(map);
+
+    markerLayer = L.layerGroup().addTo(map);
+    clusterLayer = L.markerClusterGroup({
+        maxClusterRadius: 40,
+        spiderfyOnMaxZoom: true,
+        showCoverageOnHover: false,
+        iconCreateFunction: function(cluster) {
+            const count = cluster.getChildCount();
+            let size = count < 5 ? 30 : count < 15 ? 40 : 50;
+            let color = count < 5 ? '#3b82f6' : count < 15 ? '#f97316' : '#ef4444';
+            return L.divIcon({
+                html: `<div style="background:${color};color:#fff;border-radius:50%;width:${size}px;height:${size}px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;border:2px solid rgba(255,255,255,0.3);">${count}</div>`,
+                className: '',
+                iconSize: [size, size],
+            });
+        }
+    });
+
+    document.getElementById('toggleClusters').addEventListener('change', function() {
+        updateMap(filteredEvents, getFilteredClusters());
+    });
+    document.getElementById('toggleHeat').addEventListener('change', function() {
+        updateMap(filteredEvents, getFilteredClusters());
+    });
+}
+
+function getMagColor(mag) {
+    if (mag >= 7) return '#dc2626';
+    if (mag >= 6) return '#ef4444';
+    if (mag >= 5) return '#f97316';
+    if (mag >= 4) return '#eab308';
+    return '#22c55e';
+}
+
+function getMagRadius(mag) {
+    if (mag >= 7) return 14;
+    if (mag >= 6) return 11;
+    if (mag >= 5) return 9;
+    if (mag >= 4) return 7;
+    return 5;
+}
+
+function updateMap(events, clusters) {
+    markerLayer.clearLayers();
+    clusterLayer.clearLayers();
+    map.removeLayer(clusterLayer);
+
+    const useClusterMarkers = document.getElementById('toggleHeat').checked;
+    const showDailyClusters = document.getElementById('toggleClusters').checked;
+
+    if (useClusterMarkers) {
+        events.forEach(e => {
+            const marker = L.circleMarker([e.lat, e.lon], {
+                radius: getMagRadius(e.mag),
+                fillColor: getMagColor(e.mag),
+                color: '#fff',
+                weight: 1,
+                opacity: 0.8,
+                fillOpacity: 0.75,
+            });
+            marker.bindPopup(`<div class="eq-popup">
+                <strong>M ${e.mag}</strong> &mdash; ${e.place}<br>
+                ${e.date} ${e.time.substring(11,19)} UTC<br>
+                Depth: ${e.depth} km<br>
+                <small>${e.id}</small>
+            </div>`);
+            clusterLayer.addLayer(marker);
+        });
+        map.addLayer(clusterLayer);
+    } else {
+        events.forEach(e => {
+            const marker = L.circleMarker([e.lat, e.lon], {
+                radius: getMagRadius(e.mag),
+                fillColor: getMagColor(e.mag),
+                color: '#fff',
+                weight: 1,
+                opacity: 0.8,
+                fillOpacity: 0.75,
+            });
+            marker.bindPopup(`<div class="eq-popup">
+                <strong>M ${e.mag}</strong> &mdash; ${e.place}<br>
+                ${e.date} ${e.time.substring(11,19)} UTC<br>
+                Depth: ${e.depth} km<br>
+                <small>${e.id}</small>
+            </div>`);
+            markerLayer.addLayer(marker);
+        });
+    }
+
+    // Daily cluster circles
+    if (showDailyClusters && clusters.length) {
+        clusters.forEach(cl => {
+            if (cl.event_count > 1) {
+                const r = Math.min(50000, 10000 + cl.event_count * 5000);
+                const circle = L.circle([cl.center_lat, cl.center_lon], {
+                    radius: r,
+                    color: '#f97316',
+                    fillColor: '#f97316',
+                    fillOpacity: 0.1,
+                    weight: 1.5,
+                    dashArray: '4 4',
+                });
+                circle.bindPopup(`<div class="eq-popup">
+                    <strong>Cluster ${cl.cluster_id}</strong><br>
+                    Date: ${cl.date}<br>
+                    Events: ${cl.event_count}<br>
+                    Max Mag: ${cl.max_mag} | Avg Mag: ${cl.avg_mag}<br>
+                    Avg Depth: ${cl.avg_depth} km
+                </div>`);
+                markerLayer.addLayer(circle);
+            }
+        });
+    }
+}
+
+// ===== CHARTS =====
+const chartDefaults = {
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: {
+        legend: { display: false },
+    },
+    scales: {
+        x: { ticks: { color: '#64748b', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.4)' } },
+        y: { ticks: { color: '#64748b', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.4)' } },
+    },
+};
+
+function updateTimeline(events) {
+    const counts = {};
+    events.forEach(e => { counts[e.date] = (counts[e.date] || 0) + 1; });
+    const dates = Object.keys(counts).sort();
+    const values = dates.map(d => counts[d]);
+
+    // Max mag per day
+    const maxMags = {};
+    events.forEach(e => {
+        if (!maxMags[e.date] || e.mag > maxMags[e.date]) maxMags[e.date] = e.mag;
+    });
+    const magValues = dates.map(d => maxMags[d] || 0);
+
+    if (timelineChart) timelineChart.destroy();
+    timelineChart = new Chart(document.getElementById('timelineChart'), {
+        type: 'bar',
+        data: {
+            labels: dates,
+            datasets: [
+                {
+                    label: 'Event Count',
+                    data: values,
+                    backgroundColor: 'rgba(249,115,22,0.7)',
+                    borderRadius: 2,
+                    yAxisID: 'y',
+                },
+                {
+                    label: 'Max Magnitude',
+                    data: magValues,
+                    type: 'line',
+                    borderColor: '#ef4444',
+                    borderWidth: 2,
+                    pointRadius: 2,
+                    pointBackgroundColor: '#ef4444',
+                    fill: false,
+                    yAxisID: 'y1',
+                }
+            ],
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+                legend: { display: true, labels: { color: '#94a3b8', font: { size: 11 } } },
+                tooltip: {
+                    callbacks: {
+                        title: (items) => items[0].label,
+                    }
+                }
+            },
+            scales: {
+                x: {
+                    ticks: { color: '#64748b', font: { size: 9 }, maxRotation: 45, maxTicksLimit: 20 },
+                    grid: { color: 'rgba(51,65,85,0.3)' },
+                },
+                y: {
+                    position: 'left',
+                    title: { display: true, text: 'Count', color: '#94a3b8', font: { size: 11 } },
+                    ticks: { color: '#64748b', font: { size: 10 }, stepSize: 1 },
+                    grid: { color: 'rgba(51,65,85,0.3)' },
+                },
+                y1: {
+                    position: 'right',
+                    title: { display: true, text: 'Max Mag', color: '#ef4444', font: { size: 11 } },
+                    ticks: { color: '#ef4444', font: { size: 10 } },
+                    grid: { display: false },
+                }
+            }
+        }
+    });
+    document.getElementById('timelineBadge').textContent = `${dates.length} days`;
+}
+
+function updateMonthly(events) {
+    const counts = {};
+    events.forEach(e => { counts[e.month] = (counts[e.month] || 0) + 1; });
+    const months = Object.keys(counts).sort();
+    const values = months.map(m => counts[m]);
+
+    const colors = months.map(m => m.startsWith('2025') ? '#3b82f6' : '#f97316');
+
+    if (monthlyChart) monthlyChart.destroy();
+    monthlyChart = new Chart(document.getElementById('monthlyChart'), {
+        type: 'bar',
+        data: {
+            labels: months,
+            datasets: [{
+                label: 'Events',
+                data: values,
+                backgroundColor: colors,
+                borderRadius: 4,
+            }],
+        },
+        options: {
+            ...chartDefaults,
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    callbacks: {
+                        label: (ctx) => `${ctx.parsed.y} events`,
+                    }
+                }
+            },
+            scales: {
+                x: { ticks: { color: '#64748b', font: { size: 10 } }, grid: { color: 'rgba(51,65,85,0.3)' } },
+                y: {
+                    title: { display: true, text: 'Count', color: '#94a3b8', font: { size: 11 } },
+                    ticks: { color: '#64748b', font: { size: 10 }, stepSize: 5 },
+                    grid: { color: 'rgba(51,65,85,0.3)' },
+                },
+            }
+        }
+    });
+}
+
+function updateMagChart(events) {
+    // Histogram: bins of 0.5
+    const bins = {};
+    const binLabels = [];
+    for (let m = 3.0; m <= 8.0; m += 0.5) {
+        const label = `${m.toFixed(1)}-${(m+0.5).toFixed(1)}`;
+        binLabels.push(label);
+        bins[label] = 0;
+    }
+    events.forEach(e => {
+        for (let m = 3.0; m <= 8.0; m += 0.5) {
+            if (e.mag >= m && e.mag < m + 0.5) {
+                const label = `${m.toFixed(1)}-${(m+0.5).toFixed(1)}`;
+                bins[label]++;
+                break;
+            }
+        }
+    });
+    const values = binLabels.map(l => bins[l]);
+    const colors = binLabels.map((l, i) => {
+        const m = 3.0 + i * 0.5;
+        return getMagColor(m + 0.25);
+    });
+
+    if (magChart) magChart.destroy();
+    magChart = new Chart(document.getElementById('magChart'), {
+        type: 'bar',
+        data: {
+            labels: binLabels,
+            datasets: [{
+                label: 'Events',
+                data: values,
+                backgroundColor: colors,
+                borderRadius: 4,
+            }],
+        },
+        options: {
+            ...chartDefaults,
+            plugins: {
+                legend: { display: false },
+            },
+            scales: {
+                x: {
+                    title: { display: true, text: 'Magnitude', color: '#94a3b8', font: { size: 11 } },
+                    ticks: { color: '#64748b', font: { size: 10 } },
+                    grid: { color: 'rgba(51,65,85,0.3)' },
+                },
+                y: {
+                    title: { display: true, text: 'Count', color: '#94a3b8', font: { size: 11 } },
+                    ticks: { color: '#64748b', font: { size: 10 }, stepSize: 5 },
+                    grid: { color: 'rgba(51,65,85,0.3)' },
+                },
+            }
+        }
+    });
+}
+
+function updateDepthChart(events) {
+    const depthBins = ['0-10', '10-25', '25-50', '50-100', '100-200', '200+'];
+    const counts = depthBins.map(() => 0);
+    events.forEach(e => {
+        const d = e.depth;
+        if (d < 10) counts[0]++;
+        else if (d < 25) counts[1]++;
+        else if (d < 50) counts[2]++;
+        else if (d < 100) counts[3]++;
+        else if (d < 200) counts[4]++;
+        else counts[5]++;
+    });
+
+    const colors = ['#22c55e', '#3b82f6', '#8b5cf6', '#f97316', '#ef4444', '#dc2626'];
+
+    if (depthChart) depthChart.destroy();
+    depthChart = new Chart(document.getElementById('depthChart'), {
+        type: 'doughnut',
+        data: {
+            labels: depthBins.map(b => b + ' km'),
+            datasets: [{
+                data: counts,
+                backgroundColor: colors,
+                borderColor: '#1e293b',
+                borderWidth: 2,
+            }],
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: {
+                    position: 'right',
+                    labels: { color: '#94a3b8', font: { size: 11 }, padding: 12 },
+                },
+                tooltip: {
+                    callbacks: {
+                        label: (ctx) => `${ctx.label}: ${ctx.parsed} events`,
+                    }
+                }
+            },
+        }
+    });
+}
+
+// ===== TABLE =====
+function updateTable(events) {
+    const sorted = [...events].sort((a, b) => b.time.localeCompare(a.time));
+    const tbody = document.getElementById('eventTableBody');
+    document.getElementById('tableBadge').textContent = sorted.length;
+
+    let html = '';
+    sorted.forEach(e => {
+        const color = getMagColor(e.mag);
+        html += `<tr>
+            <td>${e.date}</td>
+            <td>${e.time.substring(11, 19)}</td>
+            <td><span class="mag-badge" style="background:${color};color:#fff;">${e.mag.toFixed(1)}</span></td>
+            <td>${e.depth.toFixed(1)}</td>
+            <td>${e.place}</td>
+            <td>${e.lat.toFixed(3)}</td>
+            <td>${e.lon.toFixed(3)}</td>
+        </tr>`;
+    });
+    tbody.innerHTML = html;
+}
+</script>
+</body>
+</html>
